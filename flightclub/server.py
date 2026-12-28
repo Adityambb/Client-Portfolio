@@ -47,7 +47,7 @@ def application(env,start):
         start(status,[('Content-Type','text/html; charset=utf-8' if html else 'application/json'),
             ('Content-Length',str(len(payload))),('Cache-Control','no-store'),
             ('X-Content-Type-Options','nosniff'),('X-Frame-Options','DENY'),
-            ('Referrer-Policy','no-referrer'),('Content-Security-Policy',"default-src 'none'; connect-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; frame-ancestors 'none'")])
+            ('Referrer-Policy','no-referrer'),('Content-Security-Policy',"default-src 'none'; connect-src 'self' https://cadkytslbdnaydqykzhv.supabase.co; script-src 'unsafe-inline' https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.8/dist/umd/supabase.js; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; frame-ancestors 'none'")])
         return [] if env['REQUEST_METHOD']=='HEAD' else [payload]
     path=env['PATH_INFO']
     if env['REQUEST_METHOD'] in ('GET','HEAD'):
