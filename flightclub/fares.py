@@ -48,13 +48,24 @@ def parse(data,a,b,date):
         yield dict(date=date,airline=legs[0]['airline'],dep=first['time'],arr=last['time'],
                    duration=x['total_duration'],stops=len(legs)-1,number=number,price=x['price'],bag=0 if included else None)
 
-def fetch(a,b,date):
+def passenger_options(q):
+    keys=('adults','children','infants_in_seat','infants_on_lap','travel_class')
+    opts={k:q.get(k,d) for k,d in zip(keys,(1,0,0,0,1))}
+    if any(type(n)!=int or n<0 for n in opts.values()):
+        raise ValueError('Invalid traveller counts or cabin.')
+    if (opts['adults']<1 or sum(opts[k] for k in keys[:4])>9
+            or opts['infants_on_lap']>opts['adults']
+            or not 1<=opts['travel_class']<=4):
+        raise ValueError('Check group size, lap infants and cabin.')
+    return opts
+
+def fetch(a,b,date,**options):
     if not KEY: return list(sample(a,b,date))
     query=urlencode(dict(engine='google_flights',api_key=KEY,departure_id=a,arrival_id=b,
-                         outbound_date=date,type=2,currency='INR',gl='in',hl='en',adults=1,travel_class=1))
+                         outbound_date=date,type=2,currency='INR',gl='in',hl='en',**passenger_options(options)))
     from urllib.error import HTTPError, URLError
     try:
-        with urlopen('https://serpapi.com/search.json?'+query,timeout=30) as r:
+        with urlopen('https://serpapi.com/search.json?'+query,timeout=23) as r:
             data=json.load(r)
     except HTTPError as exc:
         message={401:'Key rejected. Copy the current key from your SerpApi dashboard.',
