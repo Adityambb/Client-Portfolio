@@ -6,10 +6,13 @@ from urllib.request import urlopen
 from urllib.parse import urlencode
 
 live=fares.MODE=='live'
-page=(Path(__file__).with_name('hosted.html').read_text('utf8')
+def render(filename):
+    return (Path(__file__).with_name(filename).read_text('utf8')
       .replace('__FC_MODE__',fares.MODE)
       .replace('__FC_BADGE__','Live fares' if live else 'Demo fares')
       .replace('__FC_TITLE__','Search flights and compare fares against your budget.' if live else 'Compare sample fares and try a price alert for your trip.')).encode()
+page=render('hosted.html')
+preview=render('travel.html')
 lock=threading.Lock()
 cache={}
 requests=[]
@@ -33,6 +36,7 @@ def cached(key,fetch):
         return cache[key]
 
 def discovery(path,q):
+    options=fares.passenger_options(q)
     everywhere=path=='/api/everywhere'
     a=q['a']
     b='' if everywhere else q['b']
@@ -43,7 +47,7 @@ def discovery(path,q):
         raise ValueError()
     if not live: raise RuntimeError('Live discovery requires a configured provider.')
     def fetch():
-        params=dict(api_key=fares.KEY,departure_id=a,gl='in',hl='en',currency='INR',type=2)
+        params=dict(api_key=fares.KEY,departure_id=a,gl='in',hl='en',currency='INR',type=2,**options)
         if everywhere:
             params.update(engine='google_flights_deals',outbound_date=str(start) if start==end else f'{start},{end}')
         else:
@@ -65,23 +69,26 @@ def discovery(path,q):
             if key not in picks or price<picks[key]['price']:
                 picks[key]=dict(b=dest,date=day,price=price,name=x.get('name') or dest,country=x.get('country') or '',stops=x.get('stops'))
         return sorted(picks.values(),key=lambda x:x['price'])
-    t,items=cached((path,a,b,start,end),fetch)
+    t,items=cached((path,a,b,start,end,tuple(options.values())),fetch)
     return dict(checked=t,items=items)
 
 def lookup(q):
     if not isinstance(q,dict) or type(q.get('budget'))!=int or any(type(q.get(k))!=bool for k in ('bag','direct')):
         raise ValueError('Invalid search fields.')
+    options=fares.passenger_options(q)
+    if not live and options!=fares.passenger_options({}):
+        raise RuntimeError('Group and cabin fares require a live provider.')
     dates=fares.validate(q)
     if live and len(dates)>3:
         raise ValueError('Choose up to three days for live searches during this pilot.')
     rows=[]
-    checked=time.time()
+    checked=float("inf") if live else time.time()
     for day in dates:
         key=(q['a'],q['b'],day)
         if not live:
             rows.extend(fares.sample(*key))
             continue
-        stamp,offers=cached(key,lambda: fares.fetch(*key))
+        stamp,offers=cached((*key,tuple(options.values())),lambda: fares.fetch(*key,**options))
         checked=min(checked,stamp)
         rows.extend(offers)
     return dict(mode=fares.MODE,checked=checked,flights=fares.compare(rows,q),
@@ -98,6 +105,7 @@ def application(env,start):
         return [] if env['REQUEST_METHOD']=='HEAD' else [payload]
     path=env['PATH_INFO']
     if env['REQUEST_METHOD'] in ('GET','HEAD'):
+        if path=='/preview-travellers': return send('200 OK',preview)
         if path=='/': return send('200 OK',page)
         if path=='/health': return send('200 OK',{'mode':fares.MODE,'ok':True})
     if path not in ('/api/search','/api/everywhere','/api/calendar') or env['REQUEST_METHOD']!='POST':
@@ -111,7 +119,7 @@ def application(env,start):
     except RuntimeError as e:
         return send('503 Service Unavailable',{'error':str(e)})
     except (ValueError,TypeError,KeyError,AttributeError,OverflowError):
-        return send('400 Bad Request',{'error':'Check airports, budget and travel dates. Use up to three days for live searches or seven for demo.'})
+        return send('400 Bad Request',{'error':'Check passengers, cabin, airports and dates. Use up to three days for exact searches.'})
     except Exception:
         return send('502 Bad Gateway',{'error':'Fare search unavailable.'})
     return send('200 OK',data)
