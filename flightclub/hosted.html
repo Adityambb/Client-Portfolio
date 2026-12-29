@@ -227,7 +227,7 @@ const places=['GOI','JAI','SXR','BOM','HYD','KBV','DXB','SIN'],themes=['Beaches'
 const questions=[
 ['How does Explore Everywhere work?','Choose your departure airport, month and optional budget. Leave the destination as Everywhere. We show one of the lowest fares returned for each destination, with a date to check. Coverage varies by route.'],
 ['How can I find a cheap day to fly?','Open Whole month and choose a destination. Compare the available one-way prices, then select a day to see flight times and verify the fare. Missing dates have no quote.'],
-['Will FlightClub notify me if my fare drops?','Save a route with a target price. Use Check now in My watchlist to refresh it. Matches appear in your price alerts here. Checks are manual. There are no background emails or messages yet.'],
+['Will FlightClub notify me if my fare drops?','Save a route with a target price. Use Check now in My watchlist to refresh it. Matches appear in your price alerts here. When you visit, FlightClub can recheck one active monthly watch per day on this device. Exact-date checks are manual. No emails or messages are sent while you are away.'],
 ['Does my budget include baggage?','Monthly prices are estimates for one adult in economy before optional extras. For exact dates, select Include checked bag to exclude flights with unconfirmed baggage costs.'],
 ['Do I need an account?','You can search and save watches as a guest on this browser. Sign in to use a separate watchlist that syncs across your devices.'],
 ['Can I book a ticket here?','FlightClub helps you compare fares. Confirm the final price, baggage allowance and cancellation terms with the airline before you pay.']]
@@ -246,7 +246,7 @@ function gallery(j){
  $('places').innerHTML=places.map((k,i)=>j===0||(j===1&&i<5)||(j===2&&i>=5)||themes[i]===tags[j]?`<button class="card" onclick="planner(false,'${k}')"><div class="pic ${i>=4?'extra':''}" style="--pos:${['left top','right top','left bottom','right bottom'][i%4]}"></div><div class="caption"><div class="row"><h3>${city(k)}</h3>${icon('arrow')}</div><small>${['India','India','India','India','India','Thailand','UAE','Singapore'][i]} · ${k}</small></div></button>`:'').join('')
 }
 function faq(){home();$('faq').scrollIntoView({behavior:'smooth'})}
-let planData,planQuery
+let planData,planQuery,planAll,planChron,fromPlan=false
 function planner(any,b='',a=''){
  let q=query();serial++;switchTo('discover');window.scrollTo(0,0)
  a=a||q.a||'CCU';b=any?'':b||q.b||'HYD'
@@ -258,10 +258,10 @@ function planner(any,b='',a=''){
  <label>Departure month<select id="pm">${months}</select></label>
  <label>Max budget (₹)<input type="number" id="limit" placeholder="Any price" min="1" max="10000000" value="${q.budget||''}"></label>
  <button class="primary" id="goPlan">Find fares ${icon('search')}</button></form>
- <p><button class="link" onclick="planner(true,'',code($('pa').value))">Explore everywhere</button> · Leave “To” empty for any destination.</p><div id="matches" aria-live="polite"></div>
+ <p><button class="link" onclick="$('pb').value='';$('pb').dispatchEvent(new Event('input',{bubbles:true}))">Explore everywhere</button> · Leave “To” empty for any destination.</p><div id="matches" aria-live="polite"></div>
  <section class="block"><h2>Destination ideas</h2><div id="themes" class="filters"></div><div id="places" class="grid"></div></section>`
  gallery(0)
- $('planform').oninput=()=>{serial++;$('goPlan').disabled=false;$('matches').innerHTML='';$('planTitle').textContent=$('pb').value?'Compare a whole month':'Explore everywhere'}
+ $('planform').oninput=e=>{if(e.target.id==='limit'&&$('matches').querySelector('h2')&&e.target.validity.valid){planQuery.budget=+e.target.value;renderPlan(false,planChron);return}serial++;$('goPlan').disabled=false;$('matches').innerHTML='';$('planTitle').textContent=$('pb').value?'Compare a whole month':'Explore everywhere'}
  $('planform').onsubmit=async e=>{
  e.preventDefault()
  let a=code($('pa').value),b=code($('pb').value)||'',m=$('pm').value
@@ -280,7 +280,14 @@ async function discover(p){
  if(!r.headers.get('content-type')?.includes('json'))throw Error('Unable to reach the fare service. Please try again.')
  let data=await r.json();if(!r.ok)throw Error(data.error||'Search failed');return data
 }
+function returnPlan(){
+ let p=planQuery
+ planner(!p.b,p.b,p.a)
+ $('pm').value=p.start.slice(0,7);$('limit').value=p.budget||''
+ renderPlan(planAll,planChron)
+}
 function renderPlan(all,chron=false){
+ planAll=all;planChron=chron
  let p=planQuery,{checked,items}=planData,within=items.filter(x=>!p.budget||x.price<=p.budget)
  let rows=(all?items:within).slice()
  if(chron)rows.sort((x,y)=>x.date.localeCompare(y.date))
@@ -289,15 +296,16 @@ function renderPlan(all,chron=false){
  <div class="filters">${within.length<items.length?`<button onclick="renderPlan(${!all},${chron})">${all?'Within budget':'Show all fares'}</button>`:''}${p.b&&items.length>1?`<button onclick="renderPlan(${all},${!chron})">${chron?'Cheapest first':'Sort by date'}</button>`:''}</div>
  <div class="deals">${rows.map(x=>`<button class="${p.budget&&x.price<=p.budget?'match':''}" onclick="chooseFare(${items.indexOf(x)})"><strong>${p.b?new Date(x.date+'T12:00:00').toLocaleDateString('en-GB',{weekday:'long'}):esc(x.name)}</strong><small>${fmt(x.date)} · ${esc(x.b)} ${esc(x.country)}</small><span class="row">${money(x.price)} ${icon('arrow')}</span></button>`).join('')}</div>`
 }
-function chooseFare(i){let x=planData.items[i];fill({...planQuery,b:x.b,start:x.date,end:x.date,budget:0});run(query())}
+function chooseFare(i){let x=planData.items[i];fill({...planQuery,b:x.b,start:x.date,end:x.date,budget:x.price<=planQuery.budget?planQuery.budget:0});run(query(),true)}
 $('form').onsubmit=e=>{e.preventDefault();run(query())}
-async function run(q){
+async function run(q,viaPlan=false){
+ fromPlan=viaPlan
  if(!valid(q))return
  let key=++serial;switchTo('search');$('submit').disabled=true
  $('content').innerHTML='<article>Comparing fares for '+q.a+' → '+q.b+'…</article>'
  $('content').scrollIntoView({behavior:'smooth'})
  try{let data=await api('search',q);if(key!==serial)return;results=data;last=q;draw('total')}
- catch(e){if(key===serial)$('content').innerHTML='<article>'+esc(e.message)+'</article>'}
+ catch(e){if(key===serial)$('content').innerHTML=(fromPlan?'<button class="link" onclick="returnPlan()">← Back to comparison</button>':'')+'<article>'+esc(e.message)+'</article>'}
  finally{$('submit').disabled=false}
 }
 function description(q){return (q.monthly?'Monthly estimate · ':'')+fmt(q.start)+(q.start===q.end?'':' – '+fmt(q.end))+' · '+(q.direct?'Non-stop':'Any stops')+' · '+(q.bag?'With checked bag':'Fare only')}
@@ -306,6 +314,7 @@ function draw(sort){
  let q=last,rows=results.flights
  rows.sort((a,b)=>sort==='dep'?a.dep.localeCompare(b.dep):a[sort]-b[sort])
  $('content').innerHTML='<div class="row"><div><h2>'+route(q)+'</h2><p>'+rows.length+' options · '+description(q)+'</p></div><div class="tools"><select aria-label="Sort flights" id="sort"><option value="total">Cheapest first</option><option value="duration">Fastest first</option><option value="dep">Earliest first</option></select><button class="outline" onclick="track(last)">'+icon('bell')+' Track price</button></div></div><p>'+(S.mode==='demo'?'Simulated prices and schedules · ':'Provider quotes · ')+'Checked '+stamp(results.checked)+(q.bag&&results.unknown?' · '+results.unknown+' fares with unconfirmed baggage excluded':'')+'</p><div class="list">'+(rows.length?rows.map((f,i)=>flight(f,i,q)).join(''):'<article class="empty"><h3>No matching flights</h3><p>Try another date or relax the filters.</p><button class="outline" onclick="relax()">Show all fares</button></article>')+'</div>'
+ if(fromPlan)$('content').insertAdjacentHTML('afterbegin','<button class="link" style="margin-bottom:20px" onclick="returnPlan()">← Back to comparison</button>')
  $('sort').value=sort;$('sort').onchange=e=>draw(e.target.value)
 }
 function relax(){fill({...last,bag:false,direct:false,budget:0});run(query())}
@@ -322,7 +331,7 @@ async function action(path,p={}){
 }
 function track(q){
  if(!valid(q))return
- modal('<h2>Track '+route(q)+'</h2><p>'+description(q)+'</p><label>Alert me at or below (₹)<input id="target" type="number" min="1" max="10000000" required value="'+(q.budget||'')+'"></label><p>Use Check now in your watchlist for updates. Checks are manual. After the first match, another alert needs a ₹300 drop. '+(S.mode==='demo'?'Demo alerts stay in your inbox.':'Only available quotes count.')+'</p><button class="primary" id="save">Create price alert</button>')
+ modal('<h2>Track '+route(q)+'</h2><p>'+description(q)+'</p><label>Alert me at or below (₹)<input id="target" type="number" min="1" max="10000000" required value="'+(q.budget||'')+'"></label><p>Use Check now in your watchlist for updates. '+(q.monthly?'We also recheck one active monthly watch per day when you visit.':'Exact-date checks are manual.')+' After the first match, another alert needs a ₹300 drop. '+(S.mode==='demo'?'Demo alerts stay in your inbox.':'Only available quotes count.')+'</p><button class="primary" id="save">Create price alert</button>')
  $('save').onclick=async()=>{if(!$('target').reportValidity())return;$('save').disabled=true
  try{await action('watch',{...q,budget:+$('target').value});$('dialog').close();page('watch');toast('Watch saved')}
  catch(e){warn(e);$('save').disabled=false}}
@@ -334,7 +343,7 @@ async function change(path,id){
 function page(v){
  serial++;switchTo(v);window.scrollTo(0,0)
  let watching=v==='watch',rows=watching?S.watches:S.alerts
- $('content').innerHTML='<div class="row"><div><h2>'+(watching?'My watchlist':'Price alerts')+'</h2><p>'+(S.mode==='demo'?'Demo data · ':'Live quotes · ')+(watching?'Manual checks only. '+(owner?'Account watchlist':'Saved on this device')+'':'Your qualifying fares appear here.')+'</p></div><button class="primary" onclick="home()">Find flights</button></div><div class="list">'+(rows.length?rows.map(watching?watchCard:alertCard).join(''):'<article class="empty"><h3>'+(watching?'No trips tracked yet':'No alerts yet')+'</h3><p>Choose a route and set a target price to get started.</p></article>')+'</div>'
+ $('content').innerHTML='<div class="row"><div><h2>'+(watching?'My watchlist':'Price alerts')+'</h2><p>'+(S.mode==='demo'?'Demo data · ':'Live quotes · ')+(watching?'Check now for updates. One active monthly watch can refresh each day when you visit. '+(owner?'Account watchlist':'Saved on this device')+'':'Your qualifying fares appear here.')+'</p></div><button class="primary" onclick="home()">Find flights</button></div><div class="list">'+(rows.length?rows.map(watching?watchCard:alertCard).join(''):'<article class="empty"><h3>'+(watching?'No trips tracked yet':'No alerts yet')+'</h3><p>Choose a route and set a target price to get started.</p></article>')+'</div>'
  if(!watching)action('read').catch(warn)
 }
 function watchCard(w){
@@ -346,7 +355,22 @@ async function about(){
  try{sync(await api('state'))}catch(e){warn(e)}
  modal('<h2>How FlightClub works</h2><p>1. Enter two cities or three-letter airport codes. Search one way for one adult in economy.</p><p>2. Set a budget and compare up to three days. Checked bag mode skips unconfirmed baggage costs.</p><p>3. Track a route for price alerts. Guest watchlists stay in this browser. Signed-in watchlists sync to your account.</p><p>'+(S.mode==='demo'?'Demo mode uses fictional fares and itineraries. The Python server compares sample fares. Demo watches stay separate.':'SerpApi · Google Flights results. Quotes cached for one hour. Live searches are limited during this pilot.')+'</p><p>Confirm all prices and baggage before booking. FlightClub does not sell tickets.</p>')
 }
-sync(db);home();if(serviceMode==='live')$('budget').value='';loadCloud().catch(e=>{ready=true;warn(e)})
+async function refreshMonth(){
+ if(!ready||busy||(owner&&!loaded)||document.hidden||serviceMode!=='live')return
+ let key='fc-visit-'+(owner?.id||'guest'),today=date(0)
+ try{
+ if(localStorage.getItem(key)===today)return
+ let w=db.watches.filter(x=>x.q?.monthly&&x.active&&x.q.end>=today&&(!x.checked||new Date(x.checked*1000+19800000).toISOString().slice(0,10)<today)).sort((a,b)=>a.checked-b.checked)[0]
+ if(!w)return
+ localStorage.setItem(key,today)
+ let before=db.alerts[0]?.t
+ await action('check',{id:w.id})
+ if(view==='watch'&&!$('dialog').open)page('watch')
+ if(db.alerts[0]?.t!==before)toast('A monthly fare meets your budget. Open price alerts for details.')
+ }catch{toast('Monthly refresh unavailable. Use Check now in your watchlist.')}
+}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshMonth()})
+sync(db);home();if(serviceMode==='live')$('budget').value='';loadCloud().then(refreshMonth).catch(e=>{ready=true;warn(e)})
 setInterval(async()=>{if(!document.hidden&&!$('dialog').open){try{sync(await api('state'))}catch{}}},60000)
 
 </script></body></html>
